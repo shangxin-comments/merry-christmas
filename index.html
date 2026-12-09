@@ -40,7 +40,7 @@
   }
   .title .line{margin:.95em auto 0;width:min(260px,44vw);height:1px;
     background:linear-gradient(90deg,transparent,rgba(255,214,150,.8),transparent);}
-  .footer{position:relative;padding:34px 18px clamp(16px,4.4vw,40px);display:flex;flex-direction:column;align-items:center;gap:14px;
+  .footer{position:relative;padding:34px 18px clamp(16px,4.4vw,40px);display:flex;flex-direction:column;align-items:center;gap:12px;
     animation:fadeUp 2.8s ease-out both;}
   .footer::before{content:"";position:absolute;left:50%;bottom:0;width:min(1200px,150vw);height:100%;
     transform:translateX(-50%);pointer-events:none;
@@ -48,7 +48,10 @@
   .msg{position:relative;font-size:clamp(11px,2.3vw,15px);letter-spacing:.14em;line-height:2;
     color:rgba(232,240,255,.86);text-align:center;max-width:min(620px,88vw);white-space:pre-line;
     text-shadow:0 2px 16px rgba(2,4,12,.95), 0 0 36px rgba(2,4,12,.9);}
-  .btns{display:flex;gap:10px;}
+  .btns{display:flex;gap:10px;position:relative;}
+  .hint{position:relative;font-size:clamp(9px,1.9vw,11px);letter-spacing:.14em;
+    color:rgba(214,228,255,.42);transition:opacity 1s;text-align:center;}
+  .hint.hide{opacity:0;}
   button{
     pointer-events:auto;font-family:inherit;font-size:12px;letter-spacing:.18em;
     color:rgba(255,240,220,.88);padding:9px 18px;border-radius:999px;
@@ -80,6 +83,7 @@
       <button id="musicBtn">♪ 开启音乐</button>
       <button id="heartBtn">♥ 撒一把爱心</button>
     </div>
+    <p class="hint" id="hint">拖动 360° 旋转 · 轻点画面，树会散成光点</p>
   </div>
 </div>
 
@@ -93,7 +97,10 @@
   const CONFIG = {
     name: '宝贝',
     greeting: 'MERRY CHRISTMAS',
-    message: '这棵树上的每一盏灯，都是我没说出口的一句话。\n圣诞快乐，我的女孩。'
+    message: '这棵树上的每一盏灯，都是我没说出口的一句话。\n圣诞快乐，我的女孩。',
+    // 点散树之后浮出来的照片：填图片地址（相对路径 / 网络地址都行），留空显示占位卡片
+    photo: '',
+    photoCaption: '我们的第一张圣诞'
   };
 
   document.getElementById('greet').textContent = CONFIG.greeting;
@@ -119,10 +126,10 @@
   let yaw = 0.35;
   let pitch = -0.06, targetPitch = -0.06;
   let dragging = false, lastX = 0, lastY = 0, movedDist = 0;
-  let flick = 0, flickSmooth = 0;   // 松手后的旋转惯性
+  let flick = 0, flickSmooth = 0;
 
   /* =========================================================
-     精灵：把发光点预渲染成 64x64 小图，帧内直接 drawImage
+     精灵
      ========================================================= */
   const spriteCache = new Map();
   function makeSprite(rgb, soft) {
@@ -154,7 +161,7 @@
   }
 
   /* =========================================================
-     3D → 2D 透视投影
+     3D → 2D
      ========================================================= */
   function project(p) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -171,7 +178,7 @@
   function fog(zc) { return clamp(1.3 - (zc - camDist) * 0.05, 0.28, 1); }
 
   /* =========================================================
-     场景数据
+     场景
      ========================================================= */
   const scene = {
     haze: [], foliage: [], lights: [], ornaments: [], rings: [], gifts: [],
@@ -180,19 +187,19 @@
 
   function buildScene() {
     const Q = window.innerWidth < 780 ? 0.6 : 1;
-    scene.foliage.length = 0; scene.lights.length = 0; scene.ornaments.length = 0;
-    scene.rings.length = 0; scene.gifts.length = 0; scene.stars2d.length = 0;
-    scene.snow.length = 0; scene.bokeh.length = 0; scene.haze.length = 0;
+    scene.haze.length = 0; scene.foliage.length = 0; scene.lights.length = 0;
+    scene.ornaments.length = 0; scene.rings.length = 0; scene.gifts.length = 0;
+    scene.stars2d.length = 0; scene.snow.length = 0; scene.bokeh.length = 0;
 
     const y0 = -TREE.h / 2;
 
-    /* ---- 树体：分层扇贝状圆锥点云（针叶层的层次感） ---- */
+    /* ---- 针叶：分层扇贝状圆锥 ---- */
     const nFoliage = Math.round(2900 * Q);
     const gDeep = [10, 84, 52], gA = [26, 148, 84], gB = [74, 206, 124], gC = [18, 112, 78];
     const TIERS = 26;
     for (let i = 0; i < nFoliage; i++) {
       const u = Math.random();
-      const tRaw = clamp(1 - Math.pow(1 - u, 1 / 2.3), 0.01, 1);   // 越靠近底部越密
+      const tRaw = clamp(1 - Math.pow(1 - u, 1 / 2.3), 0.01, 1);
       const tier = Math.floor(tRaw * TIERS);
       const t = clamp((tier + Math.random()) / TIERS, 0.01, 1);
       const ang = Math.random() * TAU;
@@ -213,31 +220,28 @@
         ph: Math.random() * TAU
       });
     }
-    // 体积雾（大而虚的绿点，把树体填实）
+
+    /* ---- 体积雾 ---- */
     for (let i = 0; i < Math.round(200 * Q); i++) {
       const t = Math.pow(Math.random(), 0.8) * 0.95;
       const ang = Math.random() * TAU;
       const rr = TREE.r * (1 - t) * (0.20 + Math.random() * 0.48);
       scene.haze.push({
-        p: {
-          x: Math.cos(ang) * rr,
-          y: y0 + t * TREE.h,
-          z: Math.sin(ang) * rr
-        },
+        p: { x: Math.cos(ang) * rr, y: y0 + t * TREE.h, z: Math.sin(ang) * rr },
         c: [16, 112, 74],
         s: 0.26 + Math.random() * 0.38,
         a: 0.07 + Math.random() * 0.08
       });
     }
 
-    // 每层枝条的轮廓环：让锥体像"分层的冷杉"
+    /* ---- 枝条轮廓环 ---- */
     for (let k = 1; k <= TIERS; k++) {
       const t = clamp(k / TIERS, 0.02, 1);
       const rBase = TREE.r * Math.pow(1 - t, 0.95);
       const ringN = Math.round(46 * (1 - t) + 10);
       for (let j = 0; j < ringN; j++) {
         const ang = (j / ringN) * TAU + Math.random() * 0.05;
-        const scallop = 1 + 0.06 * Math.sin(ang * 7 + (t * TIERS) * 1.9) + 0.035 * Math.sin(ang * 13 + (t * TIERS) * 0.7);
+        const scallop = 1 + 0.06 * Math.sin(ang * 7 + t * TIERS * 1.9) + 0.035 * Math.sin(ang * 13 + t * TIERS * 0.7);
         const rr = rBase * scallop * (0.90 + Math.random() * 0.12);
         scene.foliage.push({
           p: {
@@ -253,7 +257,7 @@
       }
     }
 
-    /* ---- 灯串：一条看得见的金色螺旋 + 散落星火 ---- */
+    /* ---- 灯串 ---- */
     const nLights = Math.round(1200 * Q);
     const nSpiral = Math.round(nLights * 0.78);
     for (let i = 0; i < nLights; i++) {
@@ -287,7 +291,7 @@
       });
     }
 
-    /* ---- 挂饰：黄金角螺旋 ---- */
+    /* ---- 挂饰 ---- */
     const palettes = [
       [255, 205, 92], [255, 92, 122], [250, 246, 236],
       [126, 214, 255], [255, 150, 210], [255, 172, 88]
@@ -298,11 +302,7 @@
       const ang = i * 2.39996;
       const rr = TREE.r * (1 - t) * 1.03;
       scene.ornaments.push({
-        p: {
-          x: Math.cos(ang) * rr,
-          y: y0 + t * TREE.h,
-          z: Math.sin(ang) * rr
-        },
+        p: { x: Math.cos(ang) * rr, y: y0 + t * TREE.h, z: Math.sin(ang) * rr },
         c: palettes[i % palettes.length],
         s: 0.062 + Math.random() * 0.045,
         ph: Math.random() * TAU,
@@ -316,7 +316,7 @@
       { r: 2.46, y: y0 + 2.05, tilt: -0.32, n: 160, c: [255, 182, 138], sp: -0.21, ph: 1.4 }
     );
 
-    /* ---- 礼物盒（线框立方体） ---- */
+    /* ---- 礼物盒 ---- */
     const gS = clamp(window.innerWidth / 1200, 0.78, 1);
     scene.gifts.push(
       { x: -1.98, y: y0 + 0.03, z: -0.45, s: 0.54 * gS, c: [255, 186, 126], sp: 0.55, ph: 0.2 },
@@ -324,7 +324,29 @@
       { x: 0.42, y: y0 + 0.01, z: -0.95, s: 0.36 * gS, c: [152, 218, 255], sp: 0.78, ph: 3.1 }
     );
 
-    /* ---- 背景星（2D + 视差） ---- */
+    /* ---- 生长 / 散开所需属性 ---- */
+    function decorate(arr) {
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        it.gt = clamp((it.p.y - y0) / TREE.h, 0, 1);
+        // 螺旋展开用的进度：高度为主，角度为辅 → 出现顺序是一条绕树上升的螺旋
+        const ang0 = Math.atan2(it.p.z, it.p.x);
+        const angN = (ang0 + Math.PI) / TAU;                  // 0..1
+        it.sp = clamp(it.gt * 0.66 + angN * 0.34 + (Math.random() - 0.5) * 0.03, 0, 1.05);
+        const dir = Math.random() * TAU;
+        const sp2 = 0.5 + Math.random() * 1.1;
+        it.sv = {
+          x: Math.cos(dir) * sp2,
+          y: (Math.random() - 0.3) * 1.2,
+          z: Math.sin(dir) * sp2
+        };
+        it.jit = (Math.random() - 0.5) * 0.05;   // 生长时的顺序抖动
+      }
+    }
+    decorate(scene.foliage); decorate(scene.lights);
+    decorate(scene.ornaments); decorate(scene.haze);
+
+    /* ---- 背景星 ---- */
     for (let i = 0; i < 240; i++) {
       const r = Math.random();
       scene.stars2d.push({
@@ -366,7 +388,7 @@
   }
 
   /* =========================================================
-     尺寸 / 相机
+     相机 / 尺寸
      ========================================================= */
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -391,11 +413,90 @@
   }
 
   /* =========================================================
-     绘制
+     动画状态
      ========================================================= */
   const STAR_POS = { x: 0, y: TREE.h / 2 + 0.20, z: 0 };
-  const heals = []; // 爱心
+  const hearts = [];
 
+  const anim = { phase: 'grow', grow: 0, burst: 0, photo: 0, t: 0 };
+
+  const PHOTO = { img: null, ok: false };
+  if (CONFIG.photo) {
+    PHOTO.img = new Image();
+    PHOTO.img.onload = function () { PHOTO.ok = true; };
+    PHOTO.img.src = CONFIG.photo;
+  }
+
+  function xform(it) {
+    const p = it.p;
+    let x = p.x, y = p.y, z = p.z, k = 1, s = 1;
+
+    if (anim.grow < 1) {
+      const local = clamp((anim.grow * 1.45 - (it.sp + it.jit)) / 0.24, 0, 1);
+      if (local <= 0.002) return null;
+      const k1 = 1 - local;
+      const a = k1 * 2.6;                        // 边飞边转 → 螺旋
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const rs = 1 + k1 * 0.5;
+      x = (p.x * ca - p.z * sa) * rs;
+      z = (p.x * sa + p.z * ca) * rs;
+      y = p.y - k1 * 0.25;
+      k = Math.pow(local, 0.5);
+      s = 0.3 + 0.7 * local;
+    }
+
+    if (anim.burst > 0 && it.sv) {
+      const e = anim.burst * anim.burst * (3 - 2 * anim.burst);
+      const m = e * 1.75;
+      const sway = Math.sin(time * 1.6 + it.ph * 3) * 0.12 * e;
+      x += it.sv.x * m + sway;
+      y += it.sv.y * m - e * e * 0.5;
+      z += it.sv.z * m;
+      k *= 1 - 0.16 * e;
+    }
+
+    return { x: x, y: y, z: z, k: k, s: s };
+  }
+
+  function startBurst() {
+    if (anim.phase === 'grow') anim.grow = 1;
+    anim.phase = 'burst';
+    anim.t = 0;
+    hideHint();
+  }
+  function startGather() {
+    anim.phase = 'gather';
+    anim.t = 0;
+  }
+  let hintHidden = false;
+  function hideHint() {
+    if (hintHidden) return;
+    hintHidden = true;
+    const h = document.getElementById('hint');
+    if (h) h.classList.add('hide');
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function heartPath(c, x, y, s) {
+    c.beginPath();
+    c.moveTo(x, y + s * 0.75);
+    c.bezierCurveTo(x - s * 1.1, y - s * 0.1, x - s * 0.55, y - s * 0.95, x, y - s * 0.35);
+    c.bezierCurveTo(x + s * 0.55, y - s * 0.95, x + s * 1.1, y - s * 0.1, x, y + s * 0.75);
+    c.closePath();
+  }
+
+  /* =========================================================
+     绘制
+     ========================================================= */
   function drawStars() {
     for (let i = 0; i < scene.stars2d.length; i++) {
       const s = scene.stars2d[i];
@@ -422,61 +523,76 @@
   }
 
   function drawTree() {
-    // 底部暖光晕
-    const base = project({ x: 0, y: -TREE.h / 2 - 0.1, z: 0 });
-    if (base) blob(base.x, base.y, 4.4 * base.k, [255, 178, 96], 0.15, 0.16);
+    const fade = 1 - 0.22 * anim.burst;
 
-    // 雪地光（椭圆的"地面"，把礼物盒和树一起落在地上）
+    const base = project({ x: 0, y: -TREE.h / 2 - 0.1, z: 0 });
+    if (base) blob(base.x, base.y, 4.4 * base.k, [255, 178, 96], 0.15 * (1 - anim.burst), 0.16);
+
     const gl = project({ x: 0, y: -TREE.h / 2 - 0.14, z: 0 });
     if (gl) {
       ctx.save();
       ctx.translate(gl.x, gl.y);
       ctx.scale(1, 0.17);
-      blob(0, 0, 7.2 * gl.k, [162, 188, 255], 0.26, 0.24);
+      blob(0, 0, 7.2 * gl.k, [162, 188, 255], 0.26 * (1 - anim.burst), 0.24);
       ctx.restore();
     }
 
-    // 体积雾
-    for (let i = 0; i < scene.haze.length; i++) {
-      const h = scene.haze[i];
-      const q = project(h.p);
-      if (!q) continue;
-      blob(q.x, q.y, h.s * q.k, h.c, h.a * fog(q.zc), 0.45);
+    // 生长时的上升光点（跟着螺旋往树顶走）
+    if (anim.grow < 1 && anim.burst <= 0) {
+      const hy = -TREE.h / 2 + anim.grow * TREE.h * 0.98;
+      const hp = project({ x: 0, y: hy, z: 0 });
+      if (hp) {
+        const pulse = 0.72 + 0.28 * Math.sin(time * 9);
+        blob(hp.x, hp.y, 1.7 * hp.k, [255, 210, 142], 0.34 * pulse, 0.17);
+        blob(hp.x, hp.y, 0.72 * hp.k, [255, 248, 226], 0.62 * pulse, 0.22);
+      }
     }
 
-    // 针叶层（带边缘光，做出立体感）
+    for (let i = 0; i < scene.haze.length; i++) {
+      const h = scene.haze[i];
+      const w = xform(h);
+      if (!w) continue;
+      const q = project(w);
+      if (!q) continue;
+      blob(q.x, q.y, h.s * q.k * w.s, h.c, h.a * fog(q.zc) * w.k * fade, 0.45);
+    }
+
     for (let i = 0; i < scene.foliage.length; i++) {
       const f = scene.foliage[i];
-      const q = project(f.p);
+      const w = xform(f);
+      if (!w) continue;
+      const q = project(w);
       if (!q) continue;
-      const size = f.s * q.k;
+      const size = f.s * q.k * w.s;
       if (size < 0.6) continue;
       const tw = 0.88 + 0.12 * Math.sin(time * 1.4 + f.ph);
       const rel = Math.abs(q.x - cw * 0.5) / (TREE.r * q.k * 0.92 + 1);
       const rim = 0.60 + 0.62 * Math.min(1, rel);
-      blob(q.x, q.y, size, f.c, f.a * fog(q.zc) * tw * rim, 0.16);
+      blob(q.x, q.y, size, f.c, f.a * fog(q.zc) * tw * rim * w.k * fade, 0.16);
     }
 
-    // 灯串
     for (let i = 0; i < scene.lights.length; i++) {
       const l = scene.lights[i];
-      const q = project(l.p);
+      const w = xform(l);
+      if (!w) continue;
+      const q = project(w);
       if (!q) continue;
-      const size = l.s * q.k;
+      const size = l.s * q.k * w.s;
       const tw = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(time * l.tw + l.ph), 1.6);
-      const a = l.a * tw * fog(q.zc);
-      blob(q.x, q.y, size * 5.5, l.c, a * 0.16, 0.14); // halo
-      blob(q.x, q.y, size, l.c, a, 0.26);              // 灯芯
+      const a = l.a * tw * fog(q.zc) * w.k * fade;
+      blob(q.x, q.y, size * 5.5, l.c, a * 0.16, 0.14);
+      blob(q.x, q.y, size, l.c, a, 0.26);
     }
 
-    // 挂饰（带高光，做出球体的立体感）
     for (let i = 0; i < scene.ornaments.length; i++) {
       const o = scene.ornaments[i];
-      const q = project(o.p);
+      const w = xform(o);
+      if (!w) continue;
+      const q = project(w);
       if (!q) continue;
-      const size = o.s * q.k;
+      const size = o.s * q.k * w.s;
       const tw = 0.80 + 0.20 * Math.sin(time * o.tw + o.ph);
-      const f2 = fog(q.zc);
+      const f2 = fog(q.zc) * w.k * fade;
       blob(q.x, q.y, size * 5.2, o.c, 0.18 * f2 * tw, 0.14);
       blob(q.x, q.y, size, o.c, 0.95 * f2 * tw, 0.24);
       blob(q.x - size * 0.22, q.y - size * 0.24, size * 0.42,
@@ -484,7 +600,32 @@
     }
   }
 
+  // 生长前沿的螺旋光带
+  function drawGrowthSwirl() {
+    if (anim.grow >= 1 || anim.burst > 0) return;
+    const g = anim.grow;
+    const span = 0.18;
+    const N = 130;
+    for (let i = 0; i < N; i++) {
+      const f = i / N;
+      const t = clamp(g - span * f, 0.001, 0.998);
+      const ang = t * TREE.h * 2.3 + time * 1.7;
+      const rr = TREE.r * (1 - t) * 1.04;
+      const q = project({
+        x: Math.cos(ang) * rr,
+        y: -TREE.h / 2 + t * TREE.h,
+        z: Math.sin(ang) * rr
+      });
+      if (!q) continue;
+      const al = (1 - f) * 0.6 * clamp(g * 4, 0, 1);
+      blob(q.x, q.y, 0.10 * q.k, [255, 228, 172], al * 0.5, 0.16);
+      blob(q.x, q.y, 0.05 * q.k, [255, 250, 230], al, 0.24);
+    }
+  }
+
   function drawRings() {
+    const vis = clamp((anim.grow - 0.45) / 0.35, 0, 1) * (1 - anim.burst);
+    if (vis <= 0.01) return;
     for (const ring of scene.rings) {
       const a0 = time * ring.sp + ring.ph;
       for (let i = 0; i < ring.n; i++) {
@@ -496,12 +637,14 @@
         };
         const q = project(p);
         if (!q) continue;
-        blob(q.x, q.y, 0.05 * q.k, ring.c, 0.5 * fog(q.zc), 0.22);
+        blob(q.x, q.y, 0.05 * q.k, ring.c, 0.5 * fog(q.zc) * vis, 0.22);
       }
     }
   }
 
   function drawGifts() {
+    const ga = clamp((anim.grow - 0.04) / 0.22, 0, 1) * (1 - anim.burst);
+    if (ga <= 0.01) return;
     const FACES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6]];
     const edges = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
     for (const g of scene.gifts) {
@@ -518,7 +661,6 @@
         verts.push(project({ x: g.x + rx, y: g.y + half + by, z: g.z + rz }));
       }
 
-      // 面（由远及近铺，做出半透明水晶盒的立体感）
       const faces = [];
       for (let f = 0; f < FACES.length; f++) {
         const idx = FACES[f];
@@ -529,7 +671,7 @@
       faces.sort(function (A, B) { return B.d - A.d; });
       for (const face of faces) {
         const shade = clamp(1.35 - (face.d - camDist) * 0.12, 0.35, 1);
-        ctx.globalAlpha = 0.20 * shade;
+        ctx.globalAlpha = 0.20 * shade * ga;
         ctx.fillStyle = 'rgb(' + g.c[0] + ',' + g.c[1] + ',' + g.c[2] + ')';
         ctx.beginPath();
         ctx.moveTo(face.pts[0].x, face.pts[0].y);
@@ -538,9 +680,8 @@
         ctx.fill();
       }
 
-      // 棱线
       const c0 = project({ x: g.x, y: g.y + half, z: g.z });
-      ctx.globalAlpha = 0.75;
+      ctx.globalAlpha = 0.75 * ga;
       ctx.strokeStyle = 'rgb(' + g.c[0] + ',' + g.c[1] + ',' + g.c[2] + ')';
       ctx.lineWidth = 1.15;
       ctx.beginPath();
@@ -551,39 +692,42 @@
       }
       ctx.stroke();
 
-      if (c0) blob(c0.x, c0.y, g.s * 3.4 * c0.k, g.c, 0.14, 0.16);
+      if (c0) blob(c0.x, c0.y, g.s * 3.4 * c0.k, g.c, 0.14 * ga, 0.16);
 
-      // 地面接触光（椭圆，让盒子"落地"）
       const gb = project({ x: g.x, y: g.y - 0.02, z: g.z });
       if (gb) {
         ctx.save();
         ctx.translate(gb.x, gb.y);
         ctx.scale(1, 0.30);
-        blob(0, 0, g.s * 3.8 * gb.k, g.c, 0.24, 0.12);
+        blob(0, 0, g.s * 3.8 * gb.k, g.c, 0.24 * ga, 0.12);
         ctx.restore();
       }
     }
   }
 
   function drawStar() {
-    const q = project(STAR_POS);
-    if (!q) return;
-    const k = q.k;
+    const gp = clamp((anim.grow - 0.70) / 0.18, 0, 1);
+    const vis = gp * (1 - anim.burst);
+    if (vis <= 0.01) return;
+
+    const q0 = project({ x: STAR_POS.x, y: STAR_POS.y + anim.burst * 1.1, z: STAR_POS.z });
+    if (!q0) return;
+    const k = q0.k;
     const pulse = 0.93 + 0.07 * Math.sin(time * 2.3);
+    const pop = 0.75 + 0.25 * gp;
 
-    blob(q.x, q.y, 2.9 * k * pulse, [255, 186, 104], 0.26, 0.15);
-    blob(q.x, q.y, 1.45 * k * pulse, [255, 226, 158], 0.55, 0.20);
+    blob(q0.x, q0.y, 2.9 * k * pulse * pop, [255, 186, 104], 0.26 * vis, 0.15);
+    blob(q0.x, q0.y, 1.45 * k * pulse * pop, [255, 226, 158], 0.55 * vis, 0.20);
 
-    // 光芒
     ctx.save();
-    ctx.translate(q.x, q.y);
+    ctx.translate(q0.x, q0.y);
     ctx.rotate(time * 0.11);
     for (let i = 0; i < 4; i++) {
       ctx.save();
       ctx.rotate((TAU * i) / 4 + Math.PI / 4);
       const grd = ctx.createLinearGradient(0, 0, 0, -1.45 * k);
-      grd.addColorStop(0, 'rgba(255,238,196,0.38)');
-      grd.addColorStop(0.32, 'rgba(255,204,132,0.10)');
+      grd.addColorStop(0, 'rgba(255,238,196,' + (0.38 * vis) + ')');
+      grd.addColorStop(0.32, 'rgba(255,204,132,' + (0.10 * vis) + ')');
       grd.addColorStop(1, 'rgba(255,204,132,0)');
       ctx.fillStyle = grd;
       ctx.globalAlpha = 1;
@@ -597,11 +741,10 @@
     }
     ctx.restore();
 
-    // 五角星
     ctx.save();
-    ctx.translate(q.x, q.y);
+    ctx.translate(q0.x, q0.y);
     ctx.rotate(Math.sin(time * 0.5) * 0.05);
-    const R = 0.34 * k, r = R * 0.42;
+    const R = 0.34 * k * pop, r = R * 0.42;
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const ang = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -615,7 +758,7 @@
     grd2.addColorStop(0.45, '#ffe9a2');
     grd2.addColorStop(1, '#ffb347');
     ctx.fillStyle = grd2;
-    ctx.globalAlpha = 0.95;
+    ctx.globalAlpha = 0.95 * vis;
     ctx.fill();
     ctx.restore();
   }
@@ -632,16 +775,88 @@
     }
   }
 
-  function heartPath(c, x, y, s) {
-    c.beginPath();
-    c.moveTo(x, y + s * 0.75);
-    c.bezierCurveTo(x - s * 1.1, y - s * 0.1, x - s * 0.55, y - s * 0.95, x, y - s * 0.35);
-    c.bezierCurveTo(x + s * 0.55, y - s * 0.95, x + s * 1.1, y - s * 0.1, x, y + s * 0.75);
-    c.closePath();
+  function drawPhoto() {
+    if (anim.photo <= 0.002) return;
+    const a = anim.photo;
+    const e = a * a * (3 - 2 * a);
+    const scale = 0.82 + 0.18 * e;
+    const w = Math.min(cw * 0.66, 330) * scale;
+    const h = w * 1.24;
+    const cx0 = cw * 0.5;
+    const cy0 = originY - h * 0.06;
+
+    ctx.globalCompositeOperation = 'lighter';
+    blob(cx0, cy0, w * 2.1, [255, 168, 130], 0.16 * a, 0.18);
+    blob(cx0, cy0, w * 1.25, [255, 226, 190], 0.10 * a, 0.24);
+    ctx.globalCompositeOperation = 'source-over';
+
+    ctx.globalAlpha = 0.95 * a;
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,190,120,' + (0.5 * a) + ')';
+    ctx.shadowBlur = 40 * a + 8;
+    ctx.fillStyle = 'rgba(10,14,30,0.92)';
+    roundRect(ctx, cx0 - w / 2, cy0 - h / 2, w, h, 14);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundRect(ctx, cx0 - w / 2 + 5, cy0 - h / 2 + 5, w - 10, h - 10, 11);
+    ctx.clip();
+    if (PHOTO.ok && PHOTO.img) {
+      const iw = PHOTO.img.naturalWidth, ih = PHOTO.img.naturalHeight;
+      const bw = w - 10, bh = h - 10;
+      const sc = Math.max(bw / iw, bh / ih);
+      const dw = iw * sc, dh = ih * sc;
+      ctx.globalAlpha = a;
+      ctx.drawImage(PHOTO.img, cx0 - dw / 2, cy0 - dh / 2, dw, dh);
+    } else {
+      const grd = ctx.createLinearGradient(cx0 - w / 2, cy0 - h / 2, cx0 + w / 2, cy0 + h / 2);
+      grd.addColorStop(0, 'rgba(46,72,132,0.9)');
+      grd.addColorStop(0.55, 'rgba(78,46,104,0.9)');
+      grd.addColorStop(1, 'rgba(28,36,74,0.92)');
+      ctx.globalAlpha = a;
+      ctx.fillStyle = grd;
+      ctx.fillRect(cx0 - w / 2, cy0 - h / 2, w, h);
+
+      ctx.globalAlpha = a * 0.85;
+      ctx.fillStyle = 'rgba(255,150,180,0.9)';
+      heartPath(ctx, cx0, cy0 - h * 0.13, w * 0.12);
+      ctx.fill();
+
+      ctx.globalAlpha = a * 0.92;
+      ctx.fillStyle = 'rgba(255,244,226,0.92)';
+      ctx.font = '400 ' + Math.round(w * 0.082) + 'px "Songti SC","STSong",serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('把照片放这里', cx0, cy0 + h * 0.11);
+      ctx.globalAlpha = a * 0.5;
+      ctx.font = '400 ' + Math.round(w * 0.055) + 'px "Songti SC","STSong",serif';
+      ctx.fillText('CONFIG.photo', cx0, cy0 + h * 0.21);
+    }
+    ctx.restore();
+
+    ctx.globalAlpha = 0.85 * a;
+    ctx.strokeStyle = 'rgba(255,214,150,0.75)';
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, cx0 - w / 2, cy0 - h / 2, w, h, 14);
+    ctx.stroke();
+
+    if (CONFIG.photoCaption) {
+      ctx.globalAlpha = 0.8 * a;
+      ctx.fillStyle = 'rgba(255,240,220,0.9)';
+      ctx.font = '400 ' + Math.round(Math.min(15, w * 0.06)) + 'px "Songti SC","STSong",serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(CONFIG.photoCaption, cx0, cy0 + h / 2 + 14);
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'lighter';
   }
+
   function spawnHearts(x, y, n) {
     for (let i = 0; i < n; i++) {
-      heals.push({
+      hearts.push({
         x: x + (Math.random() - 0.5) * 40,
         y: y + (Math.random() - 0.5) * 30,
         vx: (Math.random() - 0.5) * 46,
@@ -655,13 +870,13 @@
     }
   }
   function drawHearts(dt) {
-    for (let i = heals.length - 1; i >= 0; i--) {
-      const h = heals[i];
+    for (let i = hearts.length - 1; i >= 0; i--) {
+      const h = hearts[i];
       h.x += h.vx * dt;
       h.y += h.vy * dt;
       h.vy += 12 * dt;
       h.life -= h.dec * dt;
-      if (h.life <= 0) { heals.splice(i, 1); continue; }
+      if (h.life <= 0) { hearts.splice(i, 1); continue; }
       const a = clamp(h.life, 0, 1);
       blob(h.x, h.y, h.s * 5, h.c, a * 0.22, 0.18);
       ctx.save();
@@ -685,6 +900,18 @@
     if (dt > 0.05) dt = 0.05;
     time += dt;
 
+    if (anim.phase === 'grow') {
+      anim.grow = Math.min(1, anim.grow + dt / 3.8);
+      if (anim.grow >= 1) anim.phase = 'idle';
+    } else if (anim.phase === 'burst') {
+      anim.burst = Math.min(1, anim.burst + dt / 0.85);
+      anim.photo = Math.min(1, anim.photo + dt / 0.55);
+    } else if (anim.phase === 'gather') {
+      anim.burst = Math.max(0, anim.burst - dt / 0.8);
+      anim.photo = Math.max(0, anim.photo - dt / 0.4);
+      if (anim.burst <= 0 && anim.photo <= 0) anim.phase = 'idle';
+    }
+
     if (!dragging) {
       yaw += (0.22 + flick) * dt;
       flick *= Math.exp(-dt * 2.0);
@@ -703,9 +930,11 @@
     drawBokeh();
     drawRings();
     drawTree();
+    drawGrowthSwirl();
     drawGifts();
     drawStar();
     drawSnow(dt);
+    drawPhoto();
     drawHearts(dt);
 
     ctx.globalAlpha = 1;
@@ -731,13 +960,19 @@
       yaw += dx * 0.006;
       flickSmooth = flickSmooth * 0.72 + (dx * 0.006) * 0.28;
       flick = clamp(flickSmooth * 20, -6, 6);
-      targetPitch = clamp(targetPitch + dy * 0.0035, -0.5, 0.38);
+      targetPitch = clamp(targetPitch + dy * 0.0035, -1.32, 1.32);
       movedDist += Math.abs(dx) + Math.abs(dy);
     });
     function endDrag(e) {
       if (!dragging) return;
       dragging = false;
-      if (movedDist < 8) spawnHearts(e.clientX, e.clientY, 12);
+      if (movedDist < 9) {
+        hideHint();
+        if (anim.phase === 'burst') startGather();
+        else if (anim.phase === 'gather') startGather();
+        else startBurst();
+        spawnHearts(e.clientX, e.clientY, 6);
+      }
     }
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', function () { dragging = false; });
@@ -745,10 +980,11 @@
 
   document.getElementById('heartBtn').addEventListener('click', function () {
     spawnHearts(cw * (0.3 + Math.random() * 0.4), ch * (0.45 + Math.random() * 0.3), 18);
+    hideHint();
   });
 
   /* =========================================================
-     音乐：合成铃铛版 Jingle Bells（无需任何音频文件）
+     音乐：合成铃铛版 Jingle Bells
      ========================================================= */
   let actx = null, master = null, bus = null, loopTimer = null, musicOn = false;
 
@@ -784,8 +1020,8 @@
     const rate = actx.sampleRate;
     const len = Math.floor(rate * seconds);
     const buf = actx.createBuffer(2, len, rate);
-    for (let ch2 = 0; ch2 < 2; ch2++) {
-      const d = buf.getChannelData(ch2);
+    for (let c2 = 0; c2 < 2; c2++) {
+      const d = buf.getChannelData(c2);
       for (let i = 0; i < len; i++) {
         d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
       }
@@ -887,9 +1123,7 @@
   resize();
   buildScene();
   bindDrag();
-  window.addEventListener('resize', function () {
-    resize();
-  });
+  window.addEventListener('resize', function () { resize(); });
   requestAnimationFrame(function (t) { last = t; frame(t); });
 })();
 </script>
